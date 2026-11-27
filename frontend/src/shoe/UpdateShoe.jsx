@@ -19,7 +19,7 @@ const UpdateShoe = () => {
   let getData = async () => {
     try {
       let result = await axios({
-        url: `/api/shoe/${id}`,
+        url: `/shoe/${id}`,
         method: "get",
       });
 
@@ -55,7 +55,7 @@ const UpdateShoe = () => {
 
     try {
       let result = await axios({
-        url: `/api/shoe/${id}`,
+        url: `/shoe/${id}`,
         method: "patch",
         data: data,
       });

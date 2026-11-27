@@ -13,6 +13,13 @@ const mongoURI = process.env.MONGODB_URI;
 app.use(cors());
 app.use(express.json());
 
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    status: "ok",
+    database: mongoose.connection.readyState === 1 ? "connected" : "disconnected",
+  });
+});
+
 app.use("/shoe", shoeRoute);
 
 const startServer = async () => {
