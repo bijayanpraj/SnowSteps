@@ -1,0 +1,108 @@
+name: Deploy SnowSteps to EC2
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: deploy-snowsteps-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out GitHub repository
+        uses: actions/checkout@v4
+
+      - name: Install Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Build frontend using npm run build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Check backend dependencies and startup
+        working-directory: backend
+        run: |
+          npm ci
+          node --check index.js
+
+      - name: Upload the frontend build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: snowsteps-frontend-dist
+          path: frontend/dist
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out GitHub repository
+        uses: actions/checkout@v4
+
+      - name: Download frontend build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: snowsteps-frontend-dist
+          path: frontend/dist
+
+      - name: Configure SSH access to EC2
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.EC2_SSH_KEY }}
+
+      - name: Prepare EC2 target directories
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ secrets.EC2_HOST }}" >> ~/.ssh/known_hosts
+          ssh "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" "mkdir -p /var/www/snowsteps/frontend/dist /var/www/snowsteps/backend"
+
+      - name: Transfer frontend build files
+        run: |
+          scp -r frontend/dist/* "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/var/www/snowsteps/frontend/dist/"
+
+      - name: Transfer backend source files
+        run: |
+          tar --exclude='node_modules' --exclude='.env' --exclude='backends.env' --exclude='*.env' -czf /tmp/backend.tar.gz -C backend .
+          scp /tmp/backend.tar.gz "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/tmp/backend.tar.gz"
+
+      - name: Install production backend dependencies, preserve env, and reload PM2
+        run: |
+          ssh "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" '
+            set -e
+            tar -xzf /tmp/backend.tar.gz -C /var/www/snowsteps/backend
+            rm -f /tmp/backend.tar.gz
+            cd /var/www/snowsteps/backend
+            npm install --omit=dev
+            if [ -f /var/www/snowsteps/backend/.env ]; then
+              echo "Preserving /var/www/snowsteps/backend/.env"
+            elif [ -f /var/www/snowsteps/backend/backends.env ]; then
+              echo "Preserving /var/www/snowsteps/backend/backends.env"
+            fi
+            pm2 reload snowsteps-api --update-env || pm2 start index.js --name snowsteps-api --update-env
+            pm2 save
+          '
+
+      - name: Check the backend and frontend deployment
+        run: |
+          ssh "${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}" '
+            set -e
+            pm2 status
+            sudo nginx -t
+            sudo systemctl reload nginx
+            curl -sf http://127.0.0.1/ > /dev/null
+            curl -sf http://127.0.0.1/shoe/ > /dev/null
+          '
