@@ -32,7 +32,7 @@ const CreateShoe = () => {
 
     try {
       let result = await axios({
-        url: "http://localhost:8000/shoe",
+        url: "/api/shoe",
         method: "post",
         data: data,
       });

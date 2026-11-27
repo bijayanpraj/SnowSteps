@@ -1,0 +1,120 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  SnowSteps EC2 infrastructure. Creates an Ubuntu 24.04 EC2 instance,
+  security group, and Elastic IP. Nginx and Node.js are installed at first boot.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: Select the VPC in which to create the SnowSteps instance.
+
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Select a public subnet in the VPC above. It must have a route to an Internet Gateway.
+
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Select an existing EC2 key pair. Keep its private key safe.
+
+  InstanceType:
+    Type: String
+    Default: t2.micro
+    AllowedValues:
+      - t2.micro
+      - t3.micro
+      - t3.small
+    Description: Choose an instance type available in your selected region.
+
+  SSHLocation:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: >
+      CIDR allowed to SSH to the instance. For better security, replace
+      0.0.0.0/0 with your public IP followed by /32.
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Latest Ubuntu Server 24.04 LTS AMI.
+
+Resources:
+  SnowStepsSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow SSH administration and HTTP website traffic to SnowSteps
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - Description: SSH administration
+          IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref SSHLocation
+        - Description: HTTP traffic for Nginx and CloudFront origin
+          IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: snowsteps-security-group
+
+  SnowStepsInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      KeyName: !Ref KeyName
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref SnowStepsSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eux
+          apt-get update
+          apt-get install -y nginx git curl
+          systemctl enable nginx
+          systemctl start nginx
+          curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+          apt-get install -y nodejs
+          npm install --global pm2
+          mkdir -p /var/www/snowsteps
+          chown -R ubuntu:ubuntu /var/www/snowsteps
+      Tags:
+        - Key: Name
+          Value: snowsteps-ec2
+
+  SnowStepsElasticIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref SnowStepsInstance
+      Tags:
+        - Key: Name
+          Value: snowsteps-elastic-ip
+
+Outputs:
+  InstanceId:
+    Description: EC2 instance ID
+    Value: !Ref SnowStepsInstance
+
+  PublicIP:
+    Description: Elastic IP address. Add this IP with /32 to MongoDB Atlas Network Access.
+    Value: !Ref SnowStepsElasticIP
+
+  PublicDNS:
+    Description: EC2 public DNS name
+    Value: !GetAtt SnowStepsInstance.PublicDnsName
+
+  WebsiteHTTPURL:
+    Description: Temporary HTTP website URL after Nginx and the application are configured
+    Value: !Sub 'http://${SnowStepsElasticIP}'

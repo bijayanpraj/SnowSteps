@@ -14,7 +14,7 @@ const ReadSingleShoe = () => {
   let getData = async () => {
     try {
       let result = await axios({
-        url: `http://localhost:8000/shoe/${id}`,
+        url: `/api/shoe/${id}`,
         method: "get",
       });
 

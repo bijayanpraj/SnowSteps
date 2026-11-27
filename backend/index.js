@@ -1,26 +1,32 @@
+import "dotenv/config";
+
 import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
 import shoeRoute from "./routes/shoeRoute.js";
 
-let app = express();
-let port = 8000;
+const app = express();
 
-app.use(cors()); // lets react (localhost:5173) talk to this server
-app.use(express.json()); // without this req.body is undefined
+const port = process.env.PORT || 8000;
+const mongoURI = process.env.MONGODB_URI;
 
-app.use("/shoe", shoeRoute); // localhost:8000/shoe
+app.use(cors());
+app.use(express.json());
 
-let connectDb = async () => {
+app.use("/shoe", shoeRoute);
+
+const startServer = async () => {
   try {
-    await mongoose.connect("mongodb://127.0.0.1:27017/snowstep");
-    console.log("database connected successfully.");
+    await mongoose.connect(mongoURI);
+    console.log("Database connected successfully.");
+
+    app.listen(port, () => {
+      console.log(`Server running on port ${port}`);
+    });
   } catch (error) {
-    console.log(error.message);
+    console.error("Database connection failed:", error);
+    process.exit(1);
   }
 };
 
-app.listen(port, () => {
-  console.log(`app is listening at port ${port}`);
-  connectDb();
-});
+startServer();

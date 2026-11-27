@@ -12,7 +12,7 @@ const ReadAllShoe = () => {
   let getData = async () => {
     try {
       let result = await axios({
-        url: "http://localhost:8000/shoe",
+        url: "/api/shoe",
         method: "get",
       });
 
@@ -29,7 +29,7 @@ const ReadAllShoe = () => {
   let handleDelete = async (id) => {
     try {
       let result = await axios({
-        url: `http://localhost:8000/shoe/${id}`,
+        url: `/api/shoe/${id}`,
         method: "delete",
       });
 

@@ -1,6 +1,8 @@
 // run once:  npm run seed   (fills the database with 8 starter shoes)
 import mongoose from "mongoose";
 import Shoe from "./schema/shoeSchema.js";
+import "dotenv/config";
+
 
 let u = (id) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=900&q=80`;
 
@@ -16,7 +18,9 @@ let shoes = [
 ];
 
 let run = async () => {
-  await mongoose.connect("mongodb://127.0.0.1:27017/snowstep");
+  await mongoose.connect(
+  process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/snowstep"
+  );
   await Shoe.deleteMany();
   await Shoe.insertMany(shoes);
   console.log("seeded " + shoes.length + " shoes");
